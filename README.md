@@ -8,7 +8,7 @@ A progressive web app connecting Filipino motorists with verified towing and roa
 
 ### Motorist
 - Request tow truck, jump start, flat tire or fuel refill services
-- Interactive Mapbox GL map with GPS-based pickup location
+- Interactive street map with GPS and adjustable pickup and destination pins
 - Real-time operator tracking with live ETA
 - Distance-based fare estimation with route calculation
 - Vehicle management with validation
@@ -38,7 +38,7 @@ A progressive web app connecting Filipino motorists with verified towing and roa
 | Layer | Technology |
 |-------|-----------|
 | Frontend | React 19, TypeScript, Vite 8 |
-| Maps | Mapbox GL JS (code-split, lazy-loaded) |
+| Maps | MapLibre GL JS with Geoapify, or Mapbox GL JS |
 | Auth | Supabase Auth (PKCE flow, email/password) |
 | Database | PostgreSQL via Supabase (row-level security) |
 | Real-time | Supabase Realtime (broadcast channels) |
@@ -58,7 +58,8 @@ Create `.env.local` from `.env.example` and fill in your keys:
 ```env
 VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your_key
-VITE_MAPBOX_TOKEN=pk.your_mapbox_token
+VITE_MAP_PROVIDER=maplibre
+VITE_GEOAPIFY_API_KEY=your_restricted_browser_key
 ```
 
 ```bash
@@ -66,6 +67,14 @@ pnpm run dev --host 127.0.0.1
 ```
 
 Open http://127.0.0.1:8443/
+
+### Map configuration
+
+MapLibre loads Geoapify's OpenStreetMap-based streets, address lookups and driving routes. Use a [restricted browser key](https://myprojects.geoapify.com/help/api-keys/) for each environment. Set the production key's allowed origin to `https://ligtastow-app.vercel.app`. Live local testing is optional and needs a separate key allowing `http://127.0.0.1:8443`. Map tests use simulated responses and require no Geoapify credentials.
+
+Vite embeds `VITE_` settings in the client bundle. Keep private credentials out of these settings. Map changes require restarting Vite locally or building a new deployment on Vercel. Supabase needs no map credentials.
+
+To select the existing Mapbox integration, set `VITE_MAP_PROVIDER=mapbox` and configure `VITE_MAPBOX_TOKEN`. Without an explicit provider, a configured Geoapify key takes precedence over Mapbox. Only the selected engine loads. Automatic switching is disabled.
 
 ## Build & Deploy
 
@@ -78,7 +87,7 @@ pnpm run build       # Production build (frontend + API bundle)
 Vercel auto-deploys from the `main` branch. Environment variables required on Vercel:
 - `VITE_SUPABASE_URL`
 - `VITE_SUPABASE_PUBLISHABLE_KEY`
-- `VITE_MAPBOX_TOKEN`
+- `VITE_MAP_PROVIDER=maplibre` and `VITE_GEOAPIFY_API_KEY` for the production domain
 - `DATABASE_URL` (server-side only)
 - `DATABASE_CA` (server-side only)
 
@@ -87,7 +96,7 @@ Vercel auto-deploys from the `main` branch. Environment variables required on Ve
 ```
 src/
 ├── auth/           # Supabase sign-in, session management
-├── components/     # Shared UI, MapboxMap, map utilities
+├── components/     # Shared UI, map renderers, geocoding and directions
 ├── motorist/       # Motorist app (home, booking, vehicles, profile)
 ├── operator/       # Operator app (jobs, requests, tracking)
 ├── operations/     # Company dispatch and central admin

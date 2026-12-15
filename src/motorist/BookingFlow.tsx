@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Badge, Button, Icon, PhoneFrame } from "../components/ui"
-import { hasMapbox, forwardGeocode, getRoute, reverseGeocode, getCurrentPosition, resetSearchSession, type GeoPosition, type GeocodingResult } from "../components/mapUtils"
+import { hasMapServices, forwardGeocode, getRoute, reverseGeocode, getCurrentPosition, resetSearchSession, type GeoPosition, type GeocodingResult } from "../components/mapUtils"
 import {
   ConfirmDialog,
   EmptyState,
@@ -20,6 +20,8 @@ import {
   type Draft,
   type Vehicle,
 } from "./model"
+
+type AddressField = "pickup" | "destination"
 
 export default function BookingFlow({
   step,
@@ -53,11 +55,10 @@ export default function BookingFlow({
   // Address autocomplete state
   const [pickupSuggestions, setPickupSuggestions] = useState<GeocodingResult[]>([])
   const [destSuggestions, setDestSuggestions] = useState<GeocodingResult[]>([])
-  const [activeField, setActiveField] = useState<"pickup" | "destination">("pickup")
+  const [activeField, setActiveField] = useState<AddressField>("pickup")
   const [locating, setLocating] = useState(false)
   const proximityRef = useRef<GeoPosition | undefined>(undefined)
-  const pickupDebounce = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const destDebounce = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const lookups = useRef<Partial<Record<AddressField, AbortController>>>({})
   const blurTimeout = useRef<ReturnType<typeof setTimeout>>(undefined)
   const errorRef = useRef<HTMLDivElement>(null)
   const vehicle = vehicles.find((item) => item.id === draft.vehicleId)
@@ -72,77 +73,98 @@ export default function BookingFlow({
   ]
   const update = (changes: Partial<Draft>) => {
     setError("")
-    change(changes)
+    if ("pickup" in changes || "destination" in changes) {
+      change({ ...changes, routeDistance: undefined, routeDuration: undefined })
+    } else change(changes)
   }
   // ── Address autocomplete ──────────────────────────────────
   // Grab user's GPS once on mount for proximity-biased suggestions
   useEffect(() => {
-    if (hasMapbox() && !proximityRef.current) {
+    if (hasMapServices() && !proximityRef.current) {
       void getCurrentPosition().then(pos => { proximityRef.current = pos }).catch(() => {})
     }
   }, [])
 
-  const searchAddress = useCallback((query: string, field: "pickup" | "destination") => {
-    const setSuggestions = field === "pickup" ? setPickupSuggestions : setDestSuggestions
-    const debounceRef = field === "pickup" ? pickupDebounce : destDebounce
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    if (!hasMapbox() || query.trim().length < 3) {
-      setSuggestions([])
-      return
-    }
-    debounceRef.current = setTimeout(() => {
-      void forwardGeocode(query, proximityRef.current).then(setSuggestions)
-    }, 350)
-  }, [])
-
-  const selectSuggestion = useCallback((result: GeocodingResult, field: "pickup" | "destination") => {
-    const coords: [number, number] = result.center
-    resetSearchSession()
+  // Editing a field invalidates any earlier search, GPS fix or pin label for it.
+  const startLookup = (field: AddressField) => {
+    lookups.current[field]?.abort()
+    const next = new AbortController()
+    lookups.current[field] = next
     if (field === "pickup") {
-      change({ pickup: result.address, pickupCoords: coords })
       setPickupSuggestions([])
-    } else {
-      change({ destination: result.address, destinationCoords: coords })
-      setDestSuggestions([])
-    }
-  }, [change])
+      setLocating(false)
+    } else setDestSuggestions([])
+    return next.signal
+  }
 
-  // ── Use my location (GPS) ───────────────────────────────
-  const useMyLocation = useCallback(async () => {
+  useEffect(() => {
+    const pendingLookups = lookups.current
+    setLocating(false)
+    setPickupSuggestions([])
+    setDestSuggestions([])
+    return () => {
+      pendingLookups.pickup?.abort()
+      pendingLookups.destination?.abort()
+      clearTimeout(blurTimeout.current)
+    }
+  }, [step])
+
+  const searchAddress = (query: string, field: AddressField) => {
+    const signal = startLookup(field)
+    if (!hasMapServices() || query.trim().length < 3) return
+    const timer = setTimeout(async () => {
+      const results = await forwardGeocode(query, proximityRef.current, signal).catch(() => [])
+      if (!signal.aborted) {
+        const show = field === "pickup" ? setPickupSuggestions : setDestSuggestions
+        show(results)
+      }
+    }, 350)
+    signal.addEventListener("abort", () => clearTimeout(timer), { once: true })
+  }
+
+  const setPin = (field: AddressField, coords: [number, number], address: string) => {
+    update(field === "pickup"
+      ? { pickup: address, pickupCoords: coords }
+      : { destination: address, destinationCoords: coords })
+  }
+
+  const selectSuggestion = (result: GeocodingResult, field: AddressField) => {
+    startLookup(field)
+    resetSearchSession()
+    setPin(field, result.center, result.address)
+  }
+
+  const pinPosition = (field: AddressField, pos: GeoPosition, signal: AbortSignal) => {
+    const coords: [number, number] = [pos.lng, pos.lat]
+    setPin(field, coords, `${pos.lat.toFixed(6)}, ${pos.lng.toFixed(6)}`)
+    void reverseGeocode(pos, signal).then(address => {
+      if (!signal.aborted && address) setPin(field, coords, address)
+    }).catch(() => { /* The exact coordinates remain usable without an address. */ })
+  }
+
+  const useMyLocation = async () => {
+    const signal = startLookup("pickup")
+    setActiveField("pickup")
     setLocating(true)
     try {
       const pos = await getCurrentPosition()
+      if (signal.aborted) return
       proximityRef.current = pos
-      const address = await reverseGeocode(pos)
-      change({
-        pickup: address || `${pos.lat.toFixed(6)}, ${pos.lng.toFixed(6)}`,
-        pickupCoords: [pos.lng, pos.lat],
-      })
-      setPickupSuggestions([])
+      pinPosition("pickup", pos, signal)
     } catch {
-      setError("Could not get your location. Please enable GPS and try again.")
+      if (!signal.aborted) setError("Could not get your location. Please enable GPS and try again.")
     } finally {
-      setLocating(false)
+      if (!signal.aborted) setLocating(false)
     }
-  }, [change])
+  }
 
-  // ── Tap map to pin location ─────────────────────────────
-  const handleMapClick = useCallback(async (pos: GeoPosition) => {
-    const coords: [number, number] = [pos.lng, pos.lat]
-    const address = hasMapbox() ? await reverseGeocode(pos) : ""
-    const label = address || `${pos.lat.toFixed(6)}, ${pos.lng.toFixed(6)}`
-    if (activeField === "pickup") {
-      change({ pickup: label, pickupCoords: coords })
-      setPickupSuggestions([])
-    } else {
-      change({ destination: label, destinationCoords: coords })
-      setDestSuggestions([])
-    }
-  }, [activeField, change])
+  const handleMapClick = (pos: GeoPosition) => {
+    pinPosition(activeField, pos, startLookup(activeField))
+  }
 
   // Geocode addresses and compute route when leaving step 3
-  const computeRoute = async () => {
-    if (!hasMapbox()) return
+  const computeRoute = async (signal: AbortSignal) => {
+    if (!hasMapServices()) return
     setRouteLoading(true)
     try {
       // Use existing coords if already set (from GPS, map pin, or autocomplete)
@@ -151,11 +173,13 @@ export default function BookingFlow({
       let destCoords = draft.destinationCoords
 
       if (!pickupCoords) {
-        const results = await forwardGeocode(draft.pickup, proximityRef.current)
+        const results = await forwardGeocode(draft.pickup, proximityRef.current, signal)
+        if (signal.aborted) return
         pickupCoords = results[0]?.center as [number, number] | undefined
       }
       if (!destCoords && isTow(draft.service) && draft.destination) {
-        const results = await forwardGeocode(draft.destination, proximityRef.current)
+        const results = await forwardGeocode(draft.destination, proximityRef.current, signal)
+        if (signal.aborted) return
         destCoords = results[0]?.center as [number, number] | undefined
       }
 
@@ -177,27 +201,32 @@ export default function BookingFlow({
         updates.routeDistance = 5000
         updates.routeDuration = 600
       }
-      if (Object.keys(updates).length) change(updates)
+      if (!signal.aborted && Object.keys(updates).length) change(updates)
     } catch {
       // Geocoding failed silently — fall back to flat-rate pricing
     } finally {
-      setRouteLoading(false)
+      if (!signal.aborted) setRouteLoading(false)
     }
   }
 
   // Trigger route computation when step changes to 4
   const prevStepRef = useRef(step)
   useEffect(() => {
-    if (step === 4 && prevStepRef.current === 3) {
-      void computeRoute()
-    }
+    const enteringProviders = step === 4 && prevStepRef.current === 3
     prevStepRef.current = step
+    if (!enteringProviders) {
+      setRouteLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    void computeRoute(controller.signal)
+    return () => controller.abort()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step])
 
   const next = (event: FormEvent) => {
     event.preventDefault()
-    if (pending) return
+    if (pending || routeLoading || locating) return
     for (let current = 1; current <= step; current++) {
       const problem = validateStep(current, draft, vehicles)
       if (problem) {
@@ -349,7 +378,7 @@ export default function BookingFlow({
                 destination={draft.destinationCoords ?? null}
                 onMapClick={handleMapClick}
               />
-              {hasMapbox() && (
+              {hasMapServices() && (
                 <p className="map-pin-hint">
                   <Icon name="pin" size={13} /> Tap the map to set your {activeField === "pickup" ? "pickup" : "destination"} pin
                 </p>
@@ -372,7 +401,7 @@ export default function BookingFlow({
                       placeholder="Search for a street, landmark, or city"
                       autoComplete="off"
                     />
-                    {hasMapbox() && (
+                    {hasMapServices() && (
                       <button
                         type="button"
                         className="gps-btn"
@@ -463,10 +492,10 @@ export default function BookingFlow({
 
               {draft.pickupCoords && (
                 <p className="page-copy address-confirmed">
-                  <Icon name="check" size={13} /> Pickup location pinned — tap the map to adjust
+                  <Icon name="check" size={13} /> Pickup location pinned
                 </p>
               )}
-              {!draft.pickupCoords && hasMapbox() && draft.pickup.trim().length >= 3 && (
+              {!draft.pickupCoords && hasMapServices() && draft.pickup.trim().length >= 3 && (
                 <p className="page-copy address-hint">
                   <Icon name="pin" size={13} /> Select a suggestion, use GPS, or tap the map to pin your exact location
                 </p>
@@ -575,8 +604,8 @@ export default function BookingFlow({
           )}
         </main>
         <div className="sticky-action">
-          <button type="submit" className="btn btn-primary" disabled={pending}>
-            {pending ? "Connecting…" : step === 5
+          <button type="submit" className="btn btn-primary" disabled={pending || routeLoading || locating}>
+            {pending ? "Connecting…" : routeLoading ? "Calculating route…" : step === 5
               ? `Confirm booking · ${money(quote.total)}`
               : "Continue"}
           </button>

@@ -1,10 +1,22 @@
-/** Lightweight mapbox utilities — no mapbox-gl import */
+import { createGeoapify } from "./geoapify.ts"
 
-const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string | undefined
+const MAPBOX_TOKEN = import.meta.env?.VITE_MAPBOX_TOKEN?.trim()
+const GEOAPIFY_KEY = import.meta.env?.VITE_GEOAPIFY_API_KEY?.trim()
 
-/** Check if Mapbox is configured */
-export function hasMapbox(): boolean {
-  return !!MAPBOX_TOKEN
+// A configured provider stays isolated, even when credentials for both exist.
+export function selectMapProvider(provider?: string, geoKey?: string, mapboxToken?: string) {
+  const selected = provider?.trim().toLowerCase() || (geoKey ? "maplibre" : "mapbox")
+  if (selected === "maplibre" && geoKey) return "maplibre"
+  if (selected === "mapbox" && mapboxToken) return "mapbox"
+  return null
+}
+
+export const mapProvider = selectMapProvider(import.meta.env?.VITE_MAP_PROVIDER, GEOAPIFY_KEY, MAPBOX_TOKEN)
+const geoapify = mapProvider === "maplibre" ? createGeoapify(GEOAPIFY_KEY) : null
+export const mapLibreStyle = geoapify?.style
+
+export function hasMapServices(): boolean {
+  return mapProvider !== null
 }
 
 export function getMapboxToken(): string {
@@ -61,17 +73,16 @@ function sessionToken(): string {
 /** Call after the user selects a suggestion to start a fresh session */
 export function resetSearchSession() { _sessionToken = undefined }
 
-/**
- * Search Box API /suggest → /retrieve for better Philippine address coverage.
- * Falls back to Geocoding v5 if Search Box returns nothing.
- */
+/** Search with the same provider as the current map. */
 export async function forwardGeocode(
   query: string,
   proximity?: GeoPosition,
+  signal?: AbortSignal,
 ): Promise<GeocodingResult[]> {
-  if (!MAPBOX_TOKEN) return []
+  if (geoapify) return geoapify.search(query, proximity, signal)
+  if (mapProvider !== "mapbox" || !MAPBOX_TOKEN) return []
 
-  // ── Try Search Box API first (better PH address/POI data) ────────
+  // Legacy Mapbox path. Geoapify results already include pin coordinates.
   try {
     const params = new URLSearchParams({
       q: query,
@@ -84,7 +95,7 @@ export async function forwardGeocode(
     })
     if (proximity) params.set("proximity", `${proximity.lng},${proximity.lat}`)
     const suggestUrl = `https://api.mapbox.com/search/searchbox/v1/suggest?${params}`
-    const suggestRes = await fetch(suggestUrl)
+    const suggestRes = await fetch(suggestUrl, { signal })
     if (suggestRes.ok) {
       const suggestData = await suggestRes.json()
       const suggestions = suggestData.suggestions ?? []
@@ -94,7 +105,7 @@ export async function forwardGeocode(
         for (const s of suggestions) {
           if (!s.mapbox_id) continue
           const retrieveUrl = `https://api.mapbox.com/search/searchbox/v1/retrieve/${s.mapbox_id}?access_token=${MAPBOX_TOKEN}&session_token=${sessionToken()}`
-          const retrieveRes = await fetch(retrieveUrl)
+          const retrieveRes = await fetch(retrieveUrl, { signal })
           if (!retrieveRes.ok) continue
           const retrieveData = await retrieveRes.json()
           const feature = retrieveData.features?.[0]
@@ -122,7 +133,8 @@ export async function forwardGeocode(
   })
   if (proximity) params.set("proximity", `${proximity.lng},${proximity.lat}`)
   const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json?${params}`
-  const res = await fetch(url)
+  if (signal?.aborted) return []
+  const res = await fetch(url, { signal })
   if (!res.ok) return []
   const data = await res.json()
   return (data.features ?? []).map((f: any) => ({
@@ -134,10 +146,12 @@ export async function forwardGeocode(
 
 export async function reverseGeocode(
   pos: GeoPosition,
+  signal?: AbortSignal,
 ): Promise<string> {
-  if (!MAPBOX_TOKEN) return ""
+  if (geoapify) return geoapify.reverse(pos, signal)
+  if (mapProvider !== "mapbox" || !MAPBOX_TOKEN) return ""
   const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${pos.lng},${pos.lat}.json?access_token=${MAPBOX_TOKEN}&country=PH&limit=1&language=en`
-  const res = await fetch(url)
+  const res = await fetch(url, { signal })
   if (!res.ok) return ""
   const data = await res.json()
   return data.features?.[0]?.place_name ?? ""
@@ -161,7 +175,8 @@ export async function getRoute(
   origin: GeoPosition,
   destination: GeoPosition,
 ): Promise<RouteInfo | null> {
-  if (!MAPBOX_TOKEN) return null
+  if (geoapify) return geoapify.route(origin, destination)
+  if (mapProvider !== "mapbox" || !MAPBOX_TOKEN) return null
   const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?access_token=${MAPBOX_TOKEN}&geometries=geojson&overview=full&steps=true&language=en`
   const res = await fetch(url)
   if (!res.ok) return null

@@ -7,11 +7,13 @@ import {
   MapCanvas,
   PhoneFrame,
 } from "../components/ui"
-import { hasMapbox, type GeoPosition } from "../components/mapUtils"
+import { mapProvider, type GeoPosition } from "../components/mapUtils"
 import "../components/mapbox.css"
 import { money, type Quote, type Vehicle, vehicleName } from "./model"
 
-const LazyMapboxMap = lazy(() => import("../components/MapboxMap"))
+const LazyMap = mapProvider === "maplibre"
+  ? lazy(() => import("../components/MapLibreMap"))
+  : lazy(() => import("../components/MapboxMap"))
 
 export function Page({
   title,
@@ -58,10 +60,10 @@ export function IllustrativeMap({
   showUserLocation?: boolean
   onMapClick?: (pos: GeoPosition) => void
 }) {
-  if (hasMapbox()) {
+  if (mapProvider) {
     return (
       <Suspense fallback={<div className="illustrative-map" role="img" aria-label="Loading map…" />}>
-        <LazyMapboxMap
+        <LazyMap
           tracking={tracking}
           pickup={pickup}
           destination={destination}
@@ -69,7 +71,7 @@ export function IllustrativeMap({
           route={route}
           showUserLocation={showUserLocation}
           onMapClick={onMapClick}
-          interactive={!tracking || !!pickup || !!onMapClick}
+          interactive={mapProvider === "maplibre" || !tracking || !!pickup || !!onMapClick}
         />
       </Suspense>
     )

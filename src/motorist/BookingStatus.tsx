@@ -10,7 +10,7 @@ import {
   ProviderHeader,
 } from "./components"
 import { useOperatorTracking } from "../shared/useTracking"
-import { hasMapbox, getRoute, forwardGeocode, type GeoPosition } from "../components/mapUtils"
+import { hasMapServices, getRoute, forwardGeocode, type GeoPosition } from "../components/mapUtils"
 import {
   isTow,
   money,
@@ -103,7 +103,7 @@ export function ActiveBooking({
       return
     }
     const address = booking?.pickup
-    if (!address || geocodedRef.current === address || !hasMapbox()) return
+    if (!address || geocodedRef.current === address || !hasMapServices()) return
     geocodedRef.current = address
     void forwardGeocode(address).then((results) => {
       if (results[0]) {
@@ -118,7 +118,7 @@ export function ActiveBooking({
   const lastRouteKey = useRef("")
 
   useEffect(() => {
-    if (!operatorPosition || !pickupPin || !hasMapbox()) {
+    if (!operatorPosition || !pickupPin || !hasMapServices()) {
       setRouteLine(null)
       return
     }

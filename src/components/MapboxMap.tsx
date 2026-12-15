@@ -1,25 +1,8 @@
 import { useRef, useEffect } from "react"
 import mapboxgl from "mapbox-gl"
 import "mapbox-gl/dist/mapbox-gl.css"
-import { getMapboxToken, type GeoPosition } from "./mapUtils"
-
-// Default center: Metro Manila, Philippines
-const MANILA_CENTER: [number, number] = [121.0, 14.6]
-const DEFAULT_ZOOM = 12
-
-export interface MapboxMapProps {
-  center?: [number, number]
-  zoom?: number
-  showUserLocation?: boolean
-  pickup?: [number, number] | null
-  destination?: [number, number] | null
-  operator?: [number, number] | null
-  route?: { type: "LineString"; coordinates: [number, number][] } | null
-  onMapClick?: (pos: GeoPosition) => void
-  className?: string
-  tracking?: boolean
-  interactive?: boolean
-}
+import { getMapboxToken } from "./mapUtils"
+import { DEFAULT_ZOOM, MANILA_CENTER, markerElement, type MapProps } from "./mapPresentation"
 
 export default function MapboxMap({
   center,
@@ -33,7 +16,7 @@ export default function MapboxMap({
   className = "",
   tracking = false,
   interactive = true,
-}: MapboxMapProps) {
+}: MapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<mapboxgl.Map | null>(null)
   const markersRef = useRef<{
@@ -114,9 +97,7 @@ export default function MapboxMap({
       markersRef.current.pickup = undefined
     }
     if (pickup) {
-      const el = document.createElement("div")
-      el.className = "mapbox-marker-pickup"
-      el.innerHTML = `<svg width="28" height="36" viewBox="0 0 28 36"><path d="M14 0C6.3 0 0 6.3 0 14c0 10.5 14 22 14 22s14-11.5 14-22C28 6.3 21.7 0 14 0z" fill="#22c55e"/><circle cx="14" cy="14" r="6" fill="#fff"/></svg>`
+      const el = markerElement("pickup")
       markersRef.current.pickup = new mapboxgl.Marker({ element: el, anchor: "bottom" })
         .setLngLat(pickup)
         .addTo(map)
@@ -132,9 +113,7 @@ export default function MapboxMap({
       markersRef.current.destination = undefined
     }
     if (destination) {
-      const el = document.createElement("div")
-      el.className = "mapbox-marker-destination"
-      el.innerHTML = `<svg width="28" height="36" viewBox="0 0 28 36"><path d="M14 0C6.3 0 0 6.3 0 14c0 10.5 14 22 14 22s14-11.5 14-22C28 6.3 21.7 0 14 0z" fill="#ef4444"/><circle cx="14" cy="14" r="6" fill="#fff"/></svg>`
+      const el = markerElement("destination")
       markersRef.current.destination = new mapboxgl.Marker({ element: el, anchor: "bottom" })
         .setLngLat(destination)
         .addTo(map)
@@ -150,9 +129,7 @@ export default function MapboxMap({
       markersRef.current.operator = undefined
     }
     if (operator) {
-      const el = document.createElement("div")
-      el.className = "mapbox-marker-operator"
-      el.innerHTML = `<svg width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3b82f6" stroke="#fff" stroke-width="3"/><text x="16" y="21" text-anchor="middle" fill="#fff" font-size="14" font-weight="bold">🚛</text></svg>`
+      const el = markerElement("operator")
       markersRef.current.operator = new mapboxgl.Marker({ element: el })
         .setLngLat(operator)
         .addTo(map)

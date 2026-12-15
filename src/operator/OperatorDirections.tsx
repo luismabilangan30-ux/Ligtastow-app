@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Icon } from "../components/ui"
-import { forwardGeocode, getRoute, hasMapbox, type GeoPosition, type RouteInfo } from "../components/mapUtils"
+import { forwardGeocode, getRoute, hasMapServices, type GeoPosition, type RouteInfo } from "../components/mapUtils"
 import { IllustrativeMap } from "../motorist/components"
 import type { DispatchBooking } from "../shared/dispatch"
 import { estimateETA } from "../shared/tracking"
@@ -17,7 +17,7 @@ function useBookingPin(address: string, saved: Pin | undefined, attempt: number)
       setPin([lng, lat])
       return
     }
-    if (!address || !hasMapbox()) {
+    if (!address || !hasMapServices()) {
       setPin(null)
       return
     }
@@ -65,7 +65,7 @@ export default function OperatorDirections({ job, toShop, position }: {
   const targetLat = target?.[1]
 
   useEffect(() => {
-    if (!hasMapbox() || originLng === undefined || originLat === undefined || targetLng === undefined || targetLat === undefined) return
+    if (!hasMapServices() || originLng === undefined || originLat === undefined || targetLng === undefined || targetLat === undefined) return
     let active = true
     void getRoute({ lng: originLng, lat: originLat }, { lng: targetLng, lat: targetLat }).then(
       result => { if (active) setRoute(result) },
@@ -83,7 +83,8 @@ export default function OperatorDirections({ job, toShop, position }: {
   return (
     <>
       <div className="op-job-map">
-        <IllustrativeMap showUserLocation pickup={pickup} destination={shop} route={route?.geometry} />
+        <IllustrativeMap showUserLocation pickup={pickup} destination={shop}
+          operator={position ? [position.lng, position.lat] : null} route={route?.geometry} />
       </div>
       {route && (
         <div className="op-route-summary">
@@ -114,7 +115,7 @@ export default function OperatorDirections({ job, toShop, position }: {
               </li>
             ))}
           </ol>
-        ) : !hasMapbox() ? (
+        ) : !hasMapServices() ? (
           <p>Map directions are unavailable.</p>
         ) : directionsUnavailable || route ? (
           <div role="status">

@@ -94,13 +94,13 @@ export type Draft = {
   pickup: string
   destination: string
   providerId: string
-  /** Geocoded pickup coordinates (set when Mapbox is available) */
+  /** Pickup pin in [longitude, latitude] order */
   pickupCoords?: [number, number]
-  /** Geocoded destination coordinates (set when Mapbox is available) */
+  /** Destination pin in [longitude, latitude] order */
   destinationCoords?: [number, number]
-  /** Route distance in meters from Mapbox Directions */
+  /** Route distance in meters */
   routeDistance?: number
-  /** Route duration in seconds from Mapbox Directions */
+  /** Route duration in seconds */
   routeDuration?: number
 }
 export type Quote = {

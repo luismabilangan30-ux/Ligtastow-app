@@ -28,7 +28,7 @@ var MIN_PLATFORM_FEE = 50;
 /**
 * Calculate fare based on route distance.
 * @param service - service type
-* @param distanceMeters - route distance in meters (from Mapbox Directions)
+* @param distanceMeters - route distance in meters
 * @param durationSeconds - route duration in seconds
 * @param providerAdjustment - per-provider price modifier
 */
